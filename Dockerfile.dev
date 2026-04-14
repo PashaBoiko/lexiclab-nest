@@ -1,0 +1,24 @@
+# Development Dockerfile
+# Uses hot-reload with nest start --watch
+
+FROM node:22
+
+WORKDIR /app
+
+# Enable pnpm
+RUN corepack enable
+
+# Copy package files
+COPY package.json pnpm-lock.yaml* ./
+
+# Install all dependencies (including dev dependencies)
+RUN pnpm install --frozen-lockfile
+
+# Copy source code
+COPY . .
+
+# Expose port
+EXPOSE 3000
+
+# Run in development mode with hot-reload
+CMD ["pnpm", "start:dev"]

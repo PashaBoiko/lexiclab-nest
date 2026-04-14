@@ -1,0 +1,26 @@
+version: "3.8"
+services:
+  mongodb:
+    image: 'mongo'
+    volumes:
+      - ./db-data:/data/db
+    ports:
+      - 27017:27017
+    env_file:
+      - ./env/.env.mongo
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports:
+      - 3010:3000
+    volumes:
+      - ./src:/app/src
+      - ./tsconfig.json:/app/tsconfig.json
+      - ./nest-cli.json:/app/nest-cli.json
+      - /app/node_modules
+    env_file:
+      - ./env/.env.server
+    depends_on:
+      - mongodb

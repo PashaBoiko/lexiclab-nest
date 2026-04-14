@@ -1,0 +1,27 @@
+version: "3.8"
+services:
+  mongodb:
+    image: 'mongo'
+    volumes:
+      - mongodb_data:/data/db
+    ports:
+      - 27017:27017
+    env_file:
+      - ./env/.env.mongo
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    ports:
+      - 3010:3000
+    env_file:
+      - ./env/.env.server
+    depends_on:
+      - mongodb
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
