@@ -9,6 +9,7 @@ import { Model } from 'mongoose';
 import { User, UserDocument } from './schemas/user.schema';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { SetLanguagesDto } from './dto/set-languages.dto';
+import { TrainingSettingsDto } from './dto/training-settings.dto';
 import { S3Service } from '../shared/services/s3.service';
 
 @Injectable()
@@ -281,5 +282,111 @@ export class UsersService {
       `Languages set for user: ${user.email} (${setLanguagesDto.nativeLanguage} -> ${setLanguagesDto.foreignLanguage})`,
     );
     return user;
+  }
+
+  /**
+   * Get user's training settings with defaults applied.
+   * Returns the user's saved training settings or default values if not set.
+   *
+   * Default values (per technical spec):
+   * - difficulty: 'A2'
+   * - direction: 'en-to-native'
+   * - wordsPerSentence: 1
+   *
+   * The defaults are applied at the schema level, so this method simply retrieves
+   * the settings which will automatically have defaults if not previously set.
+   *
+   * @param userId - MongoDB user document ID
+   * @returns Training settings object with defaults applied
+   * @throws NotFoundException if user is not found
+   */
+  async getTrainingSettings(userId: string): Promise<{
+    difficulty: string;
+    direction: string;
+    wordsPerSentence: number;
+  }> {
+    this.logger.debug(`Fetching training settings for user ID: ${userId}`);
+
+    const user = await this.userModel.findById(userId).exec();
+
+    if (!user) {
+      this.logger.warn(`User not found for ID: ${userId}`);
+      throw new NotFoundException('User not found');
+    }
+
+    // The trainingSettings field has defaults at the schema level
+    // If the user has never set them, MongoDB will return the defaults
+    const trainingSettings = user.trainingSettings || {
+      difficulty: 'A2',
+      direction: 'en-to-native',
+      wordsPerSentence: 1,
+    };
+
+    this.logger.debug(
+      `Training settings retrieved for user: ${user.email} - ${JSON.stringify(trainingSettings)}`,
+    );
+
+    return trainingSettings;
+  }
+
+  /**
+   * Update user's training settings.
+   * Allows partial updates - only the fields provided will be updated.
+   * Settings persist across sessions.
+   *
+   * @param userId - MongoDB user document ID
+   * @param trainingSettingsDto - Training settings to update (partial)
+   * @returns Updated training settings object
+   * @throws NotFoundException if user is not found
+   */
+  async updateTrainingSettings(
+    userId: string,
+    trainingSettingsDto: TrainingSettingsDto,
+  ): Promise<{
+    difficulty: string;
+    direction: string;
+    wordsPerSentence: number;
+  }> {
+    this.logger.debug(
+      `Updating training settings for user ID: ${userId} with data: ${JSON.stringify(trainingSettingsDto)}`,
+    );
+
+    // Build the update object using dot notation for nested fields
+    // This allows partial updates while preserving other settings
+    const updateObject: Record<string, unknown> = {};
+
+    if (trainingSettingsDto.difficulty !== undefined) {
+      updateObject['trainingSettings.difficulty'] =
+        trainingSettingsDto.difficulty;
+    }
+
+    if (trainingSettingsDto.direction !== undefined) {
+      updateObject['trainingSettings.direction'] =
+        trainingSettingsDto.direction;
+    }
+
+    if (trainingSettingsDto.wordsPerSentence !== undefined) {
+      updateObject['trainingSettings.wordsPerSentence'] =
+        trainingSettingsDto.wordsPerSentence;
+    }
+
+    const user = await this.userModel
+      .findByIdAndUpdate(
+        userId,
+        { $set: updateObject },
+        { new: true, runValidators: true },
+      )
+      .exec();
+
+    if (!user) {
+      this.logger.warn(`User not found for update: ${userId}`);
+      throw new NotFoundException('User not found');
+    }
+
+    this.logger.log(
+      `Training settings updated for user: ${user.email} - ${JSON.stringify(user.trainingSettings)}`,
+    );
+
+    return user.trainingSettings;
   }
 }

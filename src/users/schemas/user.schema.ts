@@ -66,6 +66,9 @@ export class User {
   @Prop({ required: false, trim: true })
   foreignLanguage?: string;
 
+  @Prop({ required: false, trim: true, default: 'en' })
+  appLanguage?: string;
+
   @Prop({ required: false, min: 8, max: 20, default: 8 })
   questionsInQuiz: number;
 
@@ -77,6 +80,28 @@ export class User {
 
   @Prop({ type: Avatar, required: false })
   avatar?: Avatar;
+
+  @Prop({
+    type: {
+      difficulty: {
+        type: String,
+        enum: ['A1', 'A2', 'B1', 'B2', 'C1'],
+        default: 'A2',
+      },
+      direction: {
+        type: String,
+        enum: ['en-to-native', 'native-to-en'],
+        default: 'en-to-native',
+      },
+      wordsPerSentence: { type: Number, enum: [1, 2, 3], default: 1 },
+    },
+    default: { difficulty: 'A2', direction: 'en-to-native', wordsPerSentence: 1 },
+  })
+  trainingSettings: {
+    difficulty: string;
+    direction: string;
+    wordsPerSentence: number;
+  };
 
   // Timestamps (handled by { timestamps: true } option)
   createdAt?: Date;

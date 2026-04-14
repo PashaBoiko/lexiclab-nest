@@ -18,6 +18,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { UserDocument } from './schemas/user.schema';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { SetLanguagesDto } from './dto/set-languages.dto';
+import { TrainingSettingsDto } from './dto/training-settings.dto';
 
 @Controller('profile')
 @UseGuards(CognitoAuthGuard)
@@ -173,5 +174,48 @@ export class UsersController {
       throw new BadRequestException('File is required');
     }
     return this.usersService.uploadAvatar(user._id.toString(), file);
+  }
+
+  /**
+   * GET /profile/training-settings
+   * Get the authenticated user's training settings.
+   *
+   * This endpoint requires authentication via CognitoAuthGuard.
+   * Returns the user's training settings with defaults applied if not previously set.
+   *
+   * Default values (per technical spec):
+   * - difficulty: 'A2'
+   * - direction: 'en-to-native'
+   * - wordsPerSentence: 1
+   *
+   * @param user - Authenticated user from JWT token (injected by @CurrentUser decorator)
+   * @returns Training settings object with defaults applied
+   */
+  @Get('training-settings')
+  async getTrainingSettings(@CurrentUser() user: UserDocument) {
+    return this.usersService.getTrainingSettings(user._id.toString());
+  }
+
+  /**
+   * PUT /profile/training-settings
+   * Update the authenticated user's training settings.
+   *
+   * This endpoint requires authentication via CognitoAuthGuard.
+   * Allows partial updates - only the fields provided will be updated.
+   * Settings persist across sessions.
+   *
+   * @param user - Authenticated user from JWT token (injected by @CurrentUser decorator)
+   * @param trainingSettingsDto - Training settings to update (validated by TrainingSettingsDto)
+   * @returns Updated training settings object
+   */
+  @Put('training-settings')
+  async updateTrainingSettings(
+    @CurrentUser() user: UserDocument,
+    @Body() trainingSettingsDto: TrainingSettingsDto,
+  ) {
+    return this.usersService.updateTrainingSettings(
+      user._id.toString(),
+      trainingSettingsDto,
+    );
   }
 }

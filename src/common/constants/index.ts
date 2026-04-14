@@ -28,3 +28,20 @@ export const QUESTION_TYPES = [
     title: 'Select Question',
   },
 ];
+
+/**
+ * Training module configuration constants.
+ * These values define the constraints and settings for the translation practice feature.
+ */
+export const TRAINING_CONFIG = {
+  /**
+   * Fixed number of sentences to generate per training session.
+   * The number of word IDs required is calculated as: wordsPerSentence × sentencesPerSession
+   *
+   * Examples:
+   * - wordsPerSentence: 1 → 1 × 3 = 3 word IDs required
+   * - wordsPerSentence: 2 → 2 × 3 = 6 word IDs required
+   * - wordsPerSentence: 3 → 3 × 3 = 9 word IDs required
+   */
+  sentencesPerSession: 3,
+};

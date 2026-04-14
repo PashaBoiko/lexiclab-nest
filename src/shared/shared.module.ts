@@ -4,6 +4,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { BedrockRuntimeClient } from '@aws-sdk/client-bedrock-runtime';
 import { S3Service } from './services/s3.service';
+import { BedrockService } from './services/bedrock.service';
 
 @Global()
 @Module({
@@ -81,12 +82,14 @@ import { S3Service } from './services/s3.service';
       inject: [ConfigService],
     },
     S3Service,
+    BedrockService,
   ],
   exports: [
     S3Client,
     CognitoIdentityProviderClient,
     BedrockRuntimeClient,
     S3Service,
+    BedrockService,
   ],
 })
 export class SharedModule {}
