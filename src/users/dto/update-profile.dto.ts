@@ -9,6 +9,7 @@ import { createZodDto } from 'nestjs-zod';
  * - name: String, trimmed, minimum 1 character
  * - nativeLanguage: String, trimmed (user's native language)
  * - foreignLanguage: String, trimmed (user's target learning language)
+ * - appLanguage: String, trimmed (web application UI language for localization)
  * - questionsInQuiz: Integer between 8 and 20 (number of questions in quiz)
  * - questionsInQuizRepeat: Integer between 8 and 20 (number of questions in repeat quiz)
  */
@@ -16,6 +17,7 @@ const UpdateProfileSchema = z.object({
   name: z.string().trim().min(1).optional(),
   nativeLanguage: z.string().trim().optional(),
   foreignLanguage: z.string().trim().optional(),
+  appLanguage: z.string().trim().optional(),
   questionsInQuiz: z.number().int().min(8).max(20).optional(),
   questionsInQuizRepeat: z.number().int().min(8).max(20).optional(),
 });

@@ -10,6 +10,7 @@ import { CollectionsModule } from './collections/collections.module';
 import { StatisticsModule } from './statistics/statistics.module';
 import { QuizModule } from './quiz/quiz.module';
 import { ConfigModule } from './config/config.module';
+import { TrainingModule } from './training/training.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { ConfigModule } from './config/config.module';
     StatisticsModule,
     QuizModule,
     ConfigModule,
+    TrainingModule,
   ],
   controllers: [AppController],
 })

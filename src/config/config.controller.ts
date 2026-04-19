@@ -3,7 +3,8 @@ import {
   SUPPORTED_LANGUAGES,
   QUIZ_CONFIG,
   QUESTION_TYPES,
-} from '../common/constants/languages';
+  TRAINING_CONFIG,
+} from '../common/constants';
 
 /**
  * Public configuration endpoint.
@@ -13,10 +14,10 @@ import {
 export class ConfigController {
   /**
    * Get public configuration.
-   * Returns supported languages, quiz settings, and question types.
+   * Returns supported languages, quiz settings, question types, and training settings.
    *
    * This is a PUBLIC endpoint - no authentication required.
-   * Used by frontend to get available languages and quiz configuration.
+   * Used by frontend to get available languages and configuration.
    *
    * @returns Public configuration object
    */
@@ -27,6 +28,7 @@ export class ConfigController {
       limitOfCorrectAnswers: QUIZ_CONFIG.limitOfCorrectAnswers,
       quizAmountOfQuestions: QUIZ_CONFIG.quizAmountOfQuestions,
       questionTypes: QUESTION_TYPES,
+      trainingSentencesPerSession: TRAINING_CONFIG.sentencesPerSession,
     };
   }
 }
