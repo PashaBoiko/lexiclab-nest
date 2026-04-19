@@ -33,13 +33,14 @@ export class TrainingController {
    * Generate practice sentences for translation challenge.
    *
    * Users provide word IDs from their vocabulary collection along with
-   * desired difficulty level, translation direction, and words per sentence.
+   * desired difficulty level, the source/target languages, and words per sentence.
    * The system generates a fixed number of sentences (3), distributing the vocabulary
    * words according to wordsPerSentence setting.
    *
    * Request Body:
    * - difficulty: CEFR level (A1, A2, B1, B2, C1)
-   * - direction: Translation direction (en-to-native or native-to-en)
+   * - fromLanguage: Language code the generated sentences will be written in (e.g. "en")
+   * - toLanguage: Language code the user will translate into (e.g. "ua"); must differ from fromLanguage
    * - wordsPerSentence: Number of vocab words per sentence (1, 2, or 3)
    * - wordIds: Array of word IDs (count = wordsPerSentence × 3)
    *   Examples: 1 word/sentence = 3 IDs, 2 words/sentence = 6 IDs, 3 words/sentence = 9 IDs
@@ -59,8 +60,8 @@ export class TrainingController {
    * @param user - The authenticated user from CognitoAuthGuard
    * @param generateDto - The sentence generation parameters (validated by Zod)
    * @returns Object containing array of generated sentences with word positions
-   * @throws BadRequestException if user has fewer than 10 words or validation fails
-   * @throws NotFoundException if collection or words not found
+   * @throws BadRequestException if the user has no collection, word IDs are missing,
+   *   or fromLanguage/toLanguage do not match the collection's language pair
    * @throws InternalServerErrorException if AI model fails
    */
   @Post('generate')
@@ -69,7 +70,7 @@ export class TrainingController {
     @Body() generateDto: GenerateSentencesDto,
   ) {
     this.logger.debug(
-      `POST /training/generate request from user ${user.email} (${user._id}) with difficulty: ${generateDto.difficulty}, direction: ${generateDto.direction}, wordsPerSentence: ${generateDto.wordsPerSentence}`,
+      `POST /training/generate request from user ${user.email} (${user._id}) with difficulty: ${generateDto.difficulty}, ${generateDto.fromLanguage}->${generateDto.toLanguage}, wordsPerSentence: ${generateDto.wordsPerSentence}`,
     );
     return this.trainingService.generateSentences(
       user._id.toString(),
@@ -90,6 +91,9 @@ export class TrainingController {
    * - sentenceId: UUID of the sentence being translated
    * - userTranslation: The user's translation attempt (non-empty)
    * - originalSentence: The original sentence to translate (non-empty)
+   * - fromLanguage: Language the original sentence is written in (e.g. "en")
+   * - toLanguage: Language the user is expected to translate into (e.g. "ua");
+   *   must differ from fromLanguage. The AI rejects submissions not in toLanguage.
    *
    * Response:
    * - score: Number from 0-100 indicating translation quality
@@ -102,7 +106,6 @@ export class TrainingController {
    * @param user - The authenticated user from CognitoAuthGuard
    * @param validateDto - The translation validation parameters (validated by Zod)
    * @returns Object containing score, feedback, and isSkipped flag
-   * @throws NotFoundException if collection not found
    * @throws InternalServerErrorException if AI model fails
    */
   @Post('validate')

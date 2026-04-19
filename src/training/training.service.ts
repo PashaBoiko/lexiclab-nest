@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   BadRequestException,
-  NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -43,12 +42,12 @@ export class TrainingService {
    * @param userId - The MongoDB ObjectId of the user as a string
    * @param dto - The sentence generation request parameters
    * @returns Object containing array of generated sentences with word positions
-   * @throws BadRequestException if user has insufficient words in their collection
-   * @throws NotFoundException if collection or words are not found
+   * @throws BadRequestException if user has no collection, requested words are missing,
+   *   or fromLanguage/toLanguage do not match the collection's language pair
    */
   async generateSentences(userId: string, dto: GenerateSentencesDto) {
     this.logger.debug(
-      `Generating sentences for user ${userId} with difficulty: ${dto.difficulty}, direction: ${dto.direction}, wordsPerSentence: ${dto.wordsPerSentence}`,
+      `Generating sentences for user ${userId} with difficulty: ${dto.difficulty}, fromLanguage: ${dto.fromLanguage}, toLanguage: ${dto.toLanguage}, wordsPerSentence: ${dto.wordsPerSentence}`,
     );
 
     // 1. Fetch user's collections to get the default collection
@@ -70,7 +69,26 @@ export class TrainingService {
       `Using collection ${defaultCollection._id} (${defaultCollection.name}) for user ${userId}. Total words in collection: ${defaultCollection.words.length}`,
     );
 
-    // 2. Find the words by IDs from the collection
+    // 2. Validate fromLanguage/toLanguage match this collection's language pair, and
+    //    determine which word field (native vs target) holds the from-language text.
+    const collectionLanguages = [
+      defaultCollection.nativeLanguage,
+      defaultCollection.targetLanguage,
+    ];
+    if (
+      !collectionLanguages.includes(dto.fromLanguage) ||
+      !collectionLanguages.includes(dto.toLanguage)
+    ) {
+      this.logger.warn(
+        `Requested language pair ${dto.fromLanguage}->${dto.toLanguage} does not match collection ${defaultCollection._id} pair ${defaultCollection.nativeLanguage}/${defaultCollection.targetLanguage}`,
+      );
+      throw new BadRequestException(
+        `fromLanguage and toLanguage must match the collection's language pair (${defaultCollection.nativeLanguage}/${defaultCollection.targetLanguage}).`,
+      );
+    }
+    const fromIsNative = dto.fromLanguage === defaultCollection.nativeLanguage;
+
+    // 3. Find the words by IDs from the collection (already resolved to from-language)
     const requestedWords = dto.wordIds
       .map((wordId) => {
         const word = defaultCollection.words.id(wordId);
@@ -82,13 +100,12 @@ export class TrainingService {
         }
         return {
           _id: word._id.toString(),
-          native: word.native,
-          target: word.target,
+          word: fromIsNative ? word.native : word.target,
         };
       })
       .filter((word) => word !== null);
 
-    // 3. Validate we have the required number of words
+    // 4. Validate we have the required number of words
     if (requestedWords.length < dto.wordIds.length) {
       const missingCount = dto.wordIds.length - requestedWords.length;
       this.logger.warn(
@@ -103,15 +120,14 @@ export class TrainingService {
       `Successfully found all ${requestedWords.length} requested words for user ${userId}`,
     );
 
-    // 4. Call trainingAiService.generateSentences() with the words and settings
+    // 5. Call trainingAiService.generateSentences() with the words and settings
     const aiResponse = await this.trainingAiService.generateSentences({
       words: requestedWords,
       difficulty: dto.difficulty,
-      direction: dto.direction,
+      fromLanguage: dto.fromLanguage,
+      toLanguage: dto.toLanguage,
       wordsPerSentence: dto.wordsPerSentence,
       sentencesCount: TRAINING_CONFIG.sentencesPerSession,
-      nativeLanguage: defaultCollection.nativeLanguage,
-      targetLanguage: defaultCollection.targetLanguage,
     });
 
     // 5. Generate UUIDs for each sentence and format response
@@ -136,41 +152,23 @@ export class TrainingService {
    * feedback to help users improve.
    *
    * @param userId - The MongoDB ObjectId of the user as a string
-   * @param dto - The translation validation request parameters
+   * @param dto - The translation validation request parameters (includes fromLanguage/toLanguage)
    * @returns Object containing score (0-100), feedback string, and isSkipped flag
-   * @throws NotFoundException if collection is not found
+   * @throws InternalServerErrorException if AI model invocation fails
    */
   async validateTranslation(userId: string, dto: ValidateTranslationDto) {
     this.logger.debug(
-      `Validating translation for user ${userId}, sentenceId: ${dto.sentenceId}`,
+      `Validating translation for user ${userId}, sentenceId: ${dto.sentenceId}, ${dto.fromLanguage} -> ${dto.toLanguage}, feedback in ${dto.feedbackLanguage}`,
     );
 
-    // Fetch user's collections to get the default collection
-    // This gives us access to native/target language settings
-    const collections = await this.collectionsService.getUserCollections(userId);
-
-    if (collections.length === 0) {
-      this.logger.warn(
-        `User ${userId} has no collections. Cannot validate translation.`,
-      );
-      throw new NotFoundException(
-        'You must have at least one collection to validate translations.',
-      );
-    }
-
-    // Use the default collection (first one, as they're sorted by isDefault)
-    const defaultCollection = collections[0];
-
-    this.logger.debug(
-      `Using collection ${defaultCollection._id} (${defaultCollection.name}) for user ${userId}. Native: ${defaultCollection.nativeLanguage}, Target: ${defaultCollection.targetLanguage}`,
-    );
-
-    // Call trainingAiService.validateTranslation() with the data
+    // Languages come from the request (the active training session state on the client).
+    // No collection lookup is needed here.
     const validationResult = await this.trainingAiService.validateTranslation({
       originalSentence: dto.originalSentence,
       userTranslation: dto.userTranslation,
-      nativeLanguage: defaultCollection.nativeLanguage,
-      targetLanguage: defaultCollection.targetLanguage,
+      fromLanguage: dto.fromLanguage,
+      toLanguage: dto.toLanguage,
+      feedbackLanguage: dto.feedbackLanguage,
     });
 
     this.logger.log(

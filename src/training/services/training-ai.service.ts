@@ -27,24 +27,22 @@ export class TrainingAiService {
    * incorporating vocabulary words naturally and providing exact character positions.
    *
    * @param params - Parameters for sentence generation
-   * @param params.words - Array of vocabulary words with native, target, and _id
+   * @param params.words - Array of vocabulary words already resolved to fromLanguage ({ word, _id })
    * @param params.difficulty - CEFR difficulty level (A1-C1)
-   * @param params.direction - Translation direction (en-to-native or native-to-en)
+   * @param params.fromLanguage - Language code the generated sentences will be written in
+   * @param params.toLanguage - Language code the user will translate into
    * @param params.wordsPerSentence - Number of vocabulary words per sentence (1-3)
    * @param params.sentencesCount - Fixed number of sentences to generate
-   * @param params.nativeLanguage - User's native language code
-   * @param params.targetLanguage - Target language being learned
    * @returns Generated sentences with word mappings and positions
    * @throws InternalServerErrorException if AI model invocation fails or returns invalid data
    */
   async generateSentences(params: {
-    words: Array<{ native: string; target: string; _id: string }>;
+    words: Array<{ word: string; _id: string }>;
     difficulty: string;
-    direction: string;
+    fromLanguage: string;
+    toLanguage: string;
     wordsPerSentence: number;
     sentencesCount: number;
-    nativeLanguage: string;
-    targetLanguage: string;
   }): Promise<any> {
     // Calculate optimal number of sentences based on available words
     const maxPossibleSentences = Math.floor(
@@ -56,25 +54,16 @@ export class TrainingAiService {
     );
 
     this.logger.log(
-      `Generating sentences: difficulty=${params.difficulty}, direction=${params.direction}, wordsPerSentence=${params.wordsPerSentence}, availableWords=${params.words.length}, targetSentences=${targetSentenceCount} (max: ${params.sentencesCount})`,
+      `Generating sentences: difficulty=${params.difficulty}, ${params.fromLanguage}->${params.toLanguage}, wordsPerSentence=${params.wordsPerSentence}, availableWords=${params.words.length}, targetSentences=${targetSentenceCount} (max: ${params.sentencesCount})`,
     );
 
-    // Determine which language to generate sentences in based on direction
-    const sentenceLanguage =
-      params.direction === 'en-to-native'
-        ? params.targetLanguage
-        : params.nativeLanguage;
-
-    // Determine which word field to use (native or target)
-    const useNativeWords = params.direction === 'native-to-en';
-
-    // Format vocabulary list for prompt
-    const wordList = formatVocabularyList(params.words, useNativeWords);
+    // Format vocabulary list for prompt (words are already in fromLanguage)
+    const wordList = formatVocabularyList(params.words);
 
     // Build the AI prompt using prompt builder
     const prompt = buildSentenceGenerationPrompt({
       difficulty: params.difficulty,
-      sentenceLanguage,
+      sentenceLanguage: params.fromLanguage,
       wordsPerSentence: params.wordsPerSentence,
       targetSentenceCount,
       maxSentenceCount: params.sentencesCount,
@@ -195,29 +184,32 @@ export class TrainingAiService {
    * the core meaning is accurately conveyed.
    *
    * @param params - Parameters for translation validation
-   * @param params.originalSentence - The original sentence in source language
-   * @param params.userTranslation - The user's translation attempt
-   * @param params.nativeLanguage - The user's native language code
-   * @param params.targetLanguage - The target language being learned
+   * @param params.originalSentence - The original sentence (written in fromLanguage)
+   * @param params.userTranslation - The user's translation attempt (expected in toLanguage)
+   * @param params.fromLanguage - Language code the original sentence is written in
+   * @param params.toLanguage - Language code the user is expected to translate into
+   * @param params.feedbackLanguage - Language code the feedback prose must be written in
    * @returns Score (0-100) and detailed constructive feedback
    * @throws InternalServerErrorException if AI model invocation fails or returns invalid data
    */
   async validateTranslation(params: {
     originalSentence: string;
     userTranslation: string;
-    nativeLanguage: string;
-    targetLanguage: string;
+    fromLanguage: string;
+    toLanguage: string;
+    feedbackLanguage: string;
   }): Promise<{ score: number; feedback: string }> {
     this.logger.log(
-      `Validating translation for sentence: "${params.originalSentence.substring(0, 50)}..."`,
+      `Validating translation ${params.fromLanguage}->${params.toLanguage} (feedback in ${params.feedbackLanguage}) for sentence: "${params.originalSentence.substring(0, 50)}..."`,
     );
 
     // Build the AI prompt using prompt builder
     const prompt = buildTranslationValidationPrompt({
       originalSentence: params.originalSentence,
       userTranslation: params.userTranslation,
-      sourceLanguage: params.nativeLanguage,
-      targetLanguage: params.targetLanguage,
+      sourceLanguage: params.fromLanguage,
+      targetLanguage: params.toLanguage,
+      feedbackLanguage: params.feedbackLanguage,
     });
 
     const startTime = Date.now();
