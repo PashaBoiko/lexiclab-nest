@@ -95,47 +95,78 @@ export function buildTranslationValidationPrompt(
   Original sentence (${params.sourceLanguage}): ${params.originalSentence}
   User's translation (${params.targetLanguage}): ${params.userTranslation}
 
-  FEEDBACK LANGUAGE REQUIREMENT:
-  - The "feedback" field in your JSON response MUST be written entirely in ${params.feedbackLanguage}.
-  - Every sentence, every word of feedback prose goes in ${params.feedbackLanguage}. This is the learner's own language.
-  - You MAY quote short snippets from the original or from the user's translation in their original language inside quotes (e.g., to point to a specific phrase), but all explanatory text around those quotes must be in ${params.feedbackLanguage}.
-  - Do NOT write the feedback in English unless ${params.feedbackLanguage} is English.
-  - Do NOT mix languages in the explanatory prose.
+  LANGUAGE-OF-OUTPUT RULES (strict):
+  - "summary", every entry of "strengths", and every "issues[].explanation" MUST be written entirely in ${params.feedbackLanguage} (the learner's language).
+  - "correctTranslation", every entry of "alternatives", every "issues[].original", and every "issues[].suggestion" MUST be written in ${params.targetLanguage} (the language the user was translating into).
+  - Do NOT mix languages within a single field. Do NOT write feedback in English unless ${params.feedbackLanguage} is English.
 
-  CRITICAL LANGUAGE REQUIREMENT (check this FIRST, before anything else):
-  - The user's translation MUST be written in ${params.targetLanguage}.
-  - If the user's translation is identical to the original sentence, or is written in ${params.sourceLanguage} (the source language) instead of ${params.targetLanguage}, this is NOT a valid translation.
-  - In that case, return a score between 0 and 5 and feedback that explains the submission is in the wrong language and asks the user to translate into ${params.targetLanguage}. Do not evaluate meaning, grammar, or phrasing in this case.
-  - Only proceed with the scoring guidelines below when the submission is genuinely written in ${params.targetLanguage}.
+  WRONG-LANGUAGE GUARD (check this FIRST, before scoring anything):
+  - The user's translation MUST be in ${params.targetLanguage}.
+  - If it is identical to the original, or written in ${params.sourceLanguage} instead of ${params.targetLanguage}, treat it as not-a-translation and return:
+    - "score": an integer between 0 and 5
+    - "summary": one sentence in ${params.feedbackLanguage} explaining the submission is in the wrong language and asking the user to translate into ${params.targetLanguage}
+    - "correctTranslation": a correct ${params.targetLanguage} translation of the original sentence
+    - "strengths": []
+    - "issues": []
+    - "alternatives": []
+  - Do not evaluate meaning, grammar, or phrasing in this case.
+  - Only proceed to the evaluation guidelines below when the submission is genuinely written in ${params.targetLanguage}.
 
-  Evaluate the translation and provide:
-  1. A score from 0-100 based on:
-     - Accuracy of meaning (most important)
-     - Grammar and sentence structure
-     - Natural language usage
-  2. Constructive feedback explaining what was good and what could be improved
-  
-  Scoring guidelines:
-  - 90-100: Excellent translation, captures meaning perfectly with natural phrasing
-  - 70-89: Good translation, meaning is correct with minor issues
-  - 50-69: Acceptable, core meaning present but with notable errors
-  - 30-49: Partial understanding, significant errors but some correct elements
-  - 0-29: Major errors, meaning not conveyed correctly
-  
-  Be encouraging and constructive. Focus on meaning over word-for-word accuracy.
-  Minor grammatical errors should not heavily penalize the score if meaning is clear.
-  
-  IMPORTANT: Return ONLY valid JSON matching this schema. Do NOT copy the placeholder values below — compute your own score and write your own feedback.
+  EVALUATION GUIDELINES (when the submission is in ${params.targetLanguage}):
+
+  score (integer 0-100):
+    90-100 — excellent: meaning captured perfectly with natural phrasing
+    70-89  — good: meaning is correct with minor issues
+    50-69  — acceptable: core meaning present but with notable errors
+    30-49  — partial understanding: significant errors but some correct elements
+    0-29   — meaning not conveyed correctly
+  Be lenient with minor grammatical errors when meaning is clear. Meaning outranks word-for-word accuracy.
+
+  correctTranslation:
+    - Exactly ONE natural reference translation of the original sentence, in ${params.targetLanguage}.
+
+  summary:
+    - ONE short sentence (≤ 20 words) in ${params.feedbackLanguage} stating the overall verdict.
+
+  strengths:
+    - 0 to 3 short bullet points in ${params.feedbackLanguage}, each ≤ 12 words.
+    - Return [] when there is nothing meaningful to praise. Do NOT invent strengths to fill the array.
+
+  issues:
+    - 0 to 3 entries, ordered most-to-least impactful. Return [] when the translation has no concrete issues.
+    - Each entry MUST have:
+        "type": one of "grammar" | "vocabulary" | "spelling" | "word-order" | "style"
+        "original": a verbatim substring copied character-for-character from the user's translation. It MUST appear in the user's translation exactly as written (same casing, same punctuation). If you cannot pick a verbatim substring, OMIT the issue rather than paraphrasing.
+        "suggestion": the corrected form, in ${params.targetLanguage}.
+        "explanation": ONE sentence in ${params.feedbackLanguage} explaining why the change is needed.
+
+  alternatives:
+    - 0 to 2 OTHER valid translations in ${params.targetLanguage}, each genuinely different in word choice or phrasing from "correctTranslation".
+    - Do NOT duplicate "correctTranslation". Return [] when no meaningfully different alternatives exist.
+
+  OUTPUT (strict):
+  Return ONLY valid JSON matching this schema. Do NOT copy the placeholder text below — compute your own values.
   {
-    "score": <integer 0-100 that you compute based on the scoring guidelines above>,
-    "feedback": "<your constructive feedback as a single-line string, written in ${params.feedbackLanguage}>"
+    "score": <integer 0-100>,
+    "correctTranslation": "<reference translation in ${params.targetLanguage}>",
+    "summary": "<single-line verdict in ${params.feedbackLanguage}>",
+    "strengths": ["<short bullet in ${params.feedbackLanguage}>", "..."],
+    "issues": [
+      {
+        "type": "grammar" | "vocabulary" | "spelling" | "word-order" | "style",
+        "original": "<verbatim substring of user's translation>",
+        "suggestion": "<correction in ${params.targetLanguage}>",
+        "explanation": "<single-line reason in ${params.feedbackLanguage}>"
+      }
+    ],
+    "alternatives": ["<alternative translation in ${params.targetLanguage}>", "..."]
   }
 
   JSON formatting rules (strict):
-  - The "feedback" value MUST be a single-line string. Do NOT insert literal line breaks inside the string.
-  - Do NOT use markdown bullets, numbered lists, or multi-line formatting inside "feedback". Write it as continuous prose; use ". " to separate points.
-  - If you must represent a newline, use the escape sequence \\n — never a raw newline character.
-  - Do NOT wrap the JSON in code fences or prefix it with any commentary.`;
+  - Every string value MUST be single-line. Use ". " to separate points within a string.
+  - Do NOT insert raw newline characters inside string values. If you absolutely must represent a newline, use the escape sequence \\n.
+  - Do NOT use markdown bullets, numbered lists, or code fences anywhere in the output.
+  - Do NOT add fields that are not listed above. Do NOT omit fields — return [] / "" when empty.`;
 }
 
 /**

@@ -10,6 +10,37 @@ import {
   formatVocabularyList,
 } from '../prompts/training-prompts';
 
+export type TranslationIssueType =
+  | 'grammar'
+  | 'vocabulary'
+  | 'spelling'
+  | 'word-order'
+  | 'style';
+
+export interface TranslationIssue {
+  type: TranslationIssueType;
+  original: string;
+  suggestion: string;
+  explanation: string;
+}
+
+export interface TranslationValidationResult {
+  score: number;
+  correctTranslation: string;
+  summary: string;
+  strengths: string[];
+  issues: TranslationIssue[];
+  alternatives: string[];
+}
+
+const VALID_ISSUE_TYPES: ReadonlySet<TranslationIssueType> = new Set([
+  'grammar',
+  'vocabulary',
+  'spelling',
+  'word-order',
+  'style',
+]);
+
 /**
  * Service for training-specific AI operations.
  * Handles prompt building, response parsing, and validation for training features.
@@ -176,12 +207,14 @@ export class TrainingAiService {
   }
 
   /**
-   * Validates a user's translation and provides scoring with feedback.
-   * Uses AI to evaluate translation semantically (not word-for-word), focusing on
-   * meaning preservation, grammar, and natural language usage.
+   * Validates a user's translation and produces structured feedback.
+   * Uses AI to evaluate the translation semantically (not word-for-word), focusing on
+   * meaning preservation, grammar, and natural language usage, then returns a rich
+   * payload the UI can render: score, reference translation, verdict, strengths,
+   * per-issue corrections, and alternative translations.
    *
-   * The AI is lenient with minor grammatical errors and prioritizes whether
-   * the core meaning is accurately conveyed.
+   * The AI is lenient with minor grammatical errors and prioritizes whether the core
+   * meaning is conveyed.
    *
    * @param params - Parameters for translation validation
    * @param params.originalSentence - The original sentence (written in fromLanguage)
@@ -189,8 +222,8 @@ export class TrainingAiService {
    * @param params.fromLanguage - Language code the original sentence is written in
    * @param params.toLanguage - Language code the user is expected to translate into
    * @param params.feedbackLanguage - Language code the feedback prose must be written in
-   * @returns Score (0-100) and detailed constructive feedback
-   * @throws InternalServerErrorException if AI model invocation fails or returns invalid data
+   * @returns Structured validation result (see TranslationValidationResult)
+   * @throws InternalServerErrorException if AI model invocation fails or returns unparseable data
    */
   async validateTranslation(params: {
     originalSentence: string;
@@ -198,7 +231,7 @@ export class TrainingAiService {
     fromLanguage: string;
     toLanguage: string;
     feedbackLanguage: string;
-  }): Promise<{ score: number; feedback: string }> {
+  }): Promise<TranslationValidationResult> {
     this.logger.log(
       `Validating translation ${params.fromLanguage}->${params.toLanguage} (feedback in ${params.feedbackLanguage}) for sentence: "${params.originalSentence.substring(0, 50)}..."`,
     );
@@ -241,34 +274,31 @@ export class TrainingAiService {
         );
       }
 
-      // Validate response structure
+      // Validate top-level shape; the score and summary are non-negotiable.
       if (
         typeof parsedResponse.score !== 'number' ||
-        typeof parsedResponse.feedback !== 'string'
+        typeof parsedResponse.summary !== 'string'
       ) {
         this.logger.error(
-          `Invalid response structure from AI model. Expected {score: number, feedback: string} but got: ${JSON.stringify(parsedResponse).substring(0, 500)}`,
+          `Invalid response structure from AI model. Expected {score: number, summary: string, ...} but got: ${JSON.stringify(parsedResponse).substring(0, 500)}`,
         );
         throw new InternalServerErrorException(
           'AI returned an invalid response. Please try again.',
         );
       }
 
-      // Ensure score is within valid range
-      const validatedScore = Math.max(
-        0,
-        Math.min(100, Math.round(parsedResponse.score)),
+      const result = this.normalizeValidationResponse(
+        parsedResponse,
+        params.userTranslation,
       );
 
       const duration = Date.now() - startTime;
       this.logger.log(
-        `Successfully validated translation with score: ${validatedScore} in ${duration}ms`,
+        `Successfully validated translation with score: ${result.score} ` +
+          `(strengths=${result.strengths.length}, issues=${result.issues.length}, alternatives=${result.alternatives.length}) in ${duration}ms`,
       );
 
-      return {
-        score: validatedScore,
-        feedback: parsedResponse.feedback,
-      };
+      return result;
     } catch (error) {
       const duration = Date.now() - startTime;
 
@@ -300,6 +330,79 @@ export class TrainingAiService {
         `Failed to validate translation: ${error.message}`,
       );
     }
+  }
+
+  /**
+   * Coerces the raw AI JSON into a well-typed TranslationValidationResult.
+   * The prompt is the primary contract; this only repairs shape drift so the UI
+   * never has to branch on missing keys or malformed entries:
+   * - clamps score to [0, 100] and rounds to integer
+   * - defaults missing string fields to ""
+   * - drops malformed strengths / alternatives (non-strings, blanks)
+   * - drops issues with an unknown type or whose "original" is not actually
+   *   present in the user's translation (no fuzzy match — UI should be able to
+   *   trust the substring is real)
+   */
+  private normalizeValidationResponse(
+    raw: any,
+    userTranslation: string,
+  ): TranslationValidationResult {
+    const score = Math.max(0, Math.min(100, Math.round(Number(raw.score) || 0)));
+
+    const correctTranslation =
+      typeof raw.correctTranslation === 'string' ? raw.correctTranslation : '';
+
+    const summary = typeof raw.summary === 'string' ? raw.summary : '';
+
+    const cleanStringArray = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value
+            .filter((entry): entry is string => typeof entry === 'string')
+            .map((entry) => entry.trim())
+            .filter((entry) => entry.length > 0)
+        : [];
+
+    const strengths = cleanStringArray(raw.strengths);
+    const alternatives = cleanStringArray(raw.alternatives).filter(
+      (alt) => alt !== correctTranslation,
+    );
+
+    const issues: TranslationIssue[] = Array.isArray(raw.issues)
+      ? raw.issues
+          .filter(
+            (entry: any) =>
+              entry &&
+              typeof entry === 'object' &&
+              VALID_ISSUE_TYPES.has(entry.type) &&
+              typeof entry.original === 'string' &&
+              typeof entry.suggestion === 'string' &&
+              typeof entry.explanation === 'string',
+          )
+          .filter((entry: any) => {
+            const present = userTranslation.includes(entry.original);
+            if (!present) {
+              this.logger.warn(
+                `Dropping issue: "original" substring "${entry.original}" not present in user's translation "${userTranslation}"`,
+              );
+            }
+            return present;
+          })
+          .map((entry: any) => ({
+            type: entry.type as TranslationIssueType,
+            original: entry.original,
+            suggestion: entry.suggestion,
+            explanation: entry.explanation,
+          }))
+      : [];
+
+    return {
+      score,
+      correctTranslation,
+      summary,
+      strengths,
+      issues,
+      alternatives,
+    };
   }
 
   /**

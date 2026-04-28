@@ -96,16 +96,22 @@ export class TrainingController {
    *   must differ from fromLanguage. The AI rejects submissions not in toLanguage.
    *
    * Response:
-   * - score: Number from 0-100 indicating translation quality
-   * - feedback: Constructive feedback explaining strengths and areas for improvement
-   * - isSkipped: Boolean flag (always false for submitted translations)
+   * - score: integer 0-100 (translation quality)
+   * - isSkipped: boolean flag (always false for submitted translations)
+   * - correctTranslation: reference translation in toLanguage
+   * - summary: one short sentence verdict in feedbackLanguage
+   * - strengths: 0-3 short bullets (in feedbackLanguage), what the user did well
+   * - issues: 0-3 entries, each { type, original (verbatim substring of userTranslation),
+   *   suggestion (corrected form, in toLanguage), explanation (in feedbackLanguage) }
+   *   where type ∈ "grammar" | "vocabulary" | "spelling" | "word-order" | "style"
+   * - alternatives: 0-2 alternative valid translations in toLanguage
    *
    * The AI is lenient with minor grammatical errors and prioritizes meaning
    * preservation over perfect grammar. Feedback is encouraging and educational.
    *
    * @param user - The authenticated user from CognitoAuthGuard
    * @param validateDto - The translation validation parameters (validated by Zod)
-   * @returns Object containing score, feedback, and isSkipped flag
+   * @returns Structured feedback (see fields above)
    * @throws InternalServerErrorException if AI model fails
    */
   @Post('validate')
@@ -133,17 +139,19 @@ export class TrainingController {
    * Request Body:
    * - sentenceId: UUID of the sentence being skipped
    *
-   * Response:
-   * - score: 0 (fixed value for skipped sentences)
-   * - feedback: "Sentence was skipped" (fixed message)
-   * - isSkipped: true (flag indicating the sentence was skipped)
+   * Response: same shape as POST /training/validate so the client can render
+   * a single result component without branching. For skipped sentences:
+   * - score: 0
+   * - isSkipped: true
+   * - summary: "Sentence was skipped"
+   * - correctTranslation: ""
+   * - strengths, issues, alternatives: []
    *
-   * No database operations or AI calls are performed. The response format matches
-   * validateTranslation() for consistency in the client.
+   * No database operations or AI calls are performed.
    *
    * @param user - The authenticated user from CognitoAuthGuard
    * @param skipDto - The skip sentence parameters (validated by Zod)
-   * @returns Object containing score (0), feedback, and isSkipped (true) flag
+   * @returns Skipped-sentence result with the same shape as validateTranslation()
    */
   @Post('skip')
   async skipSentence(
