@@ -146,14 +146,16 @@ export class TrainingService {
   }
 
   /**
-   * Validate a user's translation and provide AI-powered feedback.
-   * Uses AI to evaluate translation semantically, focusing on meaning preservation
-   * rather than word-for-word accuracy. Provides a score (0-100) and constructive
-   * feedback to help users improve.
+   * Validate a user's translation and produce structured AI feedback.
+   * Returns score, reference translation, verdict summary, strengths,
+   * per-issue corrections (grammar/vocabulary/spelling/word-order/style),
+   * and alternative valid translations — see TranslationValidationResult.
+   * The response also carries `isSkipped: false` so the client can use the
+   * same component for validate and skip results.
    *
    * @param userId - The MongoDB ObjectId of the user as a string
    * @param dto - The translation validation request parameters (includes fromLanguage/toLanguage)
-   * @returns Object containing score (0-100), feedback string, and isSkipped flag
+   * @returns Structured validation result + isSkipped flag
    * @throws InternalServerErrorException if AI model invocation fails
    */
   async validateTranslation(userId: string, dto: ValidateTranslationDto) {
@@ -175,10 +177,8 @@ export class TrainingService {
       `Successfully validated translation for user ${userId} with score: ${validationResult.score}`,
     );
 
-    // Return score, feedback, and isSkipped flag
     return {
-      score: validationResult.score,
-      feedback: validationResult.feedback,
+      ...validationResult,
       isSkipped: false,
     };
   }
@@ -194,12 +194,16 @@ export class TrainingService {
    * @param dto - The skip sentence request parameters
    * @returns Object containing score (0), feedback message, and isSkipped (true) flag
    */
-  async skipSentence(dto: SkipSentenceDto) {
+  skipSentence(dto: SkipSentenceDto) {
     this.logger.debug(`Sentence ${dto.sentenceId} was skipped`);
     return {
       score: 0,
-      feedback: 'Sentence was skipped',
       isSkipped: true,
+      correctTranslation: '',
+      summary: 'Sentence was skipped',
+      strengths: [],
+      issues: [],
+      alternatives: [],
     };
   }
 
